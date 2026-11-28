@@ -14,11 +14,22 @@ wrap?.appendChild(button);
 
 const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.setSize(1000,520,false);
+renderer.setSize(arena.width,arena.height,false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.className = 'dai-3d-layer';
 renderer.domElement.setAttribute('aria-hidden','true');
 wrap?.appendChild(renderer.domElement);
+// The wrapper can be shorter than the game canvas in fullscreen/flex layouts.
+// Match the actual canvas, not the clipped wrapper.
+function syncCanvasLayer(){
+  const layer=renderer.domElement;
+  const width=arena.offsetWidth, height=arena.offsetHeight;
+  if(!width || !height)return;
+  layer.style.left=arena.offsetLeft+'px';
+  layer.style.top=arena.offsetTop+'px';
+  layer.style.right='auto'; layer.style.bottom='auto';
+  layer.style.width=width+'px'; layer.style.height=height+'px';
+}
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(-5,5,2.6,-2.6,.1,100);
 camera.position.set(0,0,15); camera.lookAt(0,0,0);
@@ -93,6 +104,7 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
   window.SkyDai3D = {
     isReady:()=>enabled && !!model,
     draw(match,dt,shakeX=0,shakeY=0){
+      syncCanvasLayer();
       if(!enabled || !model || !match)return;
       const f = match.p?.f.id === 'dai' ? match.p : match.c?.f.id === 'dai' ? match.c : null;
       if(!f){renderer.clear();return;}
@@ -132,8 +144,8 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
       // Canvas y=0 is camera top (+2.6); f.y already includes jump physics.
       const bottom = shoeBottom();
       // The visible floor stripe begins six pixels below the physics baseline.
-      const floorY = (260-f.y-7-shakeY)/100;
-      pivot.position.x += (f.x-500+shakeX)/100;
+      const floorY = camera.top - (f.y+6+shakeY)/arena.height*(camera.top-camera.bottom);
+      pivot.position.x += camera.left + (f.x+shakeX)/arena.width*(camera.right-camera.left);
       pivot.position.y += floorY-bottom;
       pivot.updateMatrixWorld(true);
       renderer.render(scene,camera);
