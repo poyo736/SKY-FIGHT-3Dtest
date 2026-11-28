@@ -612,10 +612,13 @@ function drawEffects(){
   }
 }
 
+let arenaShakeX=0, arenaShakeY=0;
 function drawArena() {
   const w=arena.width,h=arena.height;
   pen.save();
-  if(match?.shake){pen.translate((Math.random()-.5)*match.shake,(Math.random()-.5)*match.shake);}
+  arenaShakeX=match?.shake?(Math.random()-.5)*match.shake:0;
+  arenaShakeY=match?.shake?(Math.random()-.5)*match.shake:0;
+  pen.translate(arenaShakeX,arenaShakeY);
   const sky=pen.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#0a173b');sky.addColorStop(.65,'#34416d');sky.addColorStop(1,'#171a2b');
   pen.fillStyle=sky;pen.fillRect(0,0,w,h);
   pen.fillStyle='#ffffff12';
@@ -675,7 +678,7 @@ function frame(t) {
     if(match.roundPause<=0){match.round++;resetRound();}
   }else if(!match.over) updateCountdown(dt);
   drawArena();
-  window.SkyDai3D?.draw(match,dt);
+  window.SkyDai3D?.draw(match,dt,arenaShakeX,arenaShakeY);
   animationId=requestAnimationFrame(frame);
 }
 $('overlayButton').addEventListener('click', () => {

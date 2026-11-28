@@ -26,7 +26,22 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x8b9ac7,2.6));
 const key = new THREE.DirectionalLight(0xffffff,2.4); key.position.set(-3,7,9); scene.add(key);
 const fill = new THREE.DirectionalLight(0x9dbaff,1.2); fill.position.set(4,3,-4); scene.add(fill);
 let model, mixer, active, currentClip = '', enabled = true, lastFighter, lastMatch, lastRound;
-const bounds = new THREE.Box3();
+const shoeMeshes = [];
+const shoeVertex = new THREE.Vector3();
+function shoeBottom(){
+  model.updateMatrixWorld(true);
+  let bottom = Infinity;
+  for(const mesh of shoeMeshes){
+    mesh.skeleton?.update();
+    const count = mesh.geometry.attributes.position.count;
+    for(let i=0;i<count;i++){
+      mesh.getVertexPosition(i,shoeVertex);
+      shoeVertex.applyMatrix4(mesh.matrixWorld);
+      bottom=Math.min(bottom,shoeVertex.y);
+    }
+  }
+  return bottom;
+}
 const hipPosition = new THREE.Vector3();
 let hips, hipOrigin;
 const attackNames = ['DAI_Punch','DAI_Kick'];
@@ -51,6 +66,8 @@ button.addEventListener('click',()=>{
 });
 new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
   model = gltf.scene;
+  model.traverse(o=>{if(o.isMesh && /Shoes/i.test(o.material?.name || ""))shoeMeshes.push(o);});
+  if(!shoeMeshes.length) throw Error("Shoe mesh not found");
   // Normalize model height and center on its own ground plane.
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model, true);
@@ -75,7 +92,7 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
   button.textContent='🎮 ダイ3D: ON';
   window.SkyDai3D = {
     isReady:()=>enabled && !!model,
-    draw(match,dt){
+    draw(match,dt,shakeX=0,shakeY=0){
       if(!enabled || !model || !match)return;
       const f = match.p?.f.id === 'dai' ? match.p : match.c?.f.id === 'dai' ? match.c : null;
       if(!f){renderer.clear();return;}
@@ -113,10 +130,12 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
       }
       // Precise skinned bounds follow the actual animated shoe/mesh vertices.
       // Canvas y=0 is camera top (+2.6); f.y already includes jump physics.
-      bounds.setFromObject(model,true);
-      const floorY = (260-f.y)/100;
-      pivot.position.x += (f.x-500)/100;
-      pivot.position.y += floorY-bounds.min.y;
+      const bottom = shoeBottom();
+      // The visible floor stripe begins six pixels below the physics baseline.
+      const floorY = (260-f.y-7-shakeY)/100;
+      pivot.position.x += (f.x-500+shakeX)/100;
+      pivot.position.y += floorY-bottom;
+      pivot.updateMatrixWorld(true);
       renderer.render(scene,camera);
     },
     hasDai(match){return !!match && (match.p?.f.id==='dai'||match.c?.f.id==='dai');}
