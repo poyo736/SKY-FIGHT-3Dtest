@@ -1,4 +1,4 @@
-const CACHE = 'sky-fight-v38-dai3d';
+const CACHE = 'sky-fight-v39-dai3d-motion';
 const CORE = ['./', './index.html', './style.css', './main.js', './dai3d.js', './assets/DAI_animated.glb', './audio.js', './pwa.js', './manifest.webmanifest', './music/159_BPM130.mp3', './music/427_BPM190.mp3', './music/035_BPM60.mp3', './music/171_BPM75.mp3', './assets/kisachi.png', './assets/shinko.png', './assets/take.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));

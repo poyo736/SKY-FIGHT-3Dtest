@@ -25,15 +25,20 @@ camera.position.set(0,0,15); camera.lookAt(0,0,0);
 scene.add(new THREE.HemisphereLight(0xffffff,0x8b9ac7,2.6));
 const key = new THREE.DirectionalLight(0xffffff,2.4); key.position.set(-3,7,9); scene.add(key);
 const fill = new THREE.DirectionalLight(0x9dbaff,1.2); fill.position.set(4,3,-4); scene.add(fill);
-let model, mixer, active, currentClip = '', enabled = true;
+let model, mixer, active, currentClip = '', enabled = true, lastFighter, lastMatch, lastRound;
+const bounds = new THREE.Box3();
+const hipPosition = new THREE.Vector3();
+let hips, hipOrigin;
+const attackNames = ['DAI_Punch','DAI_Kick'];
 const clips = {};
 const names = {idle:'DAI_Idle',run:'DAI_RUN',jump:'DAI_Jump',punch:'DAI_Punch',kick:'DAI_Kick',hit:'DAI_Damage'};
-function setClip(name){
+function setClip(name, force = false){
   const next = clips[name] || clips.DAI_Idle;
-  if(!next || currentClip === name)return;
-  if(active)active.fadeOut(.10);
+  if(!next || (!force && currentClip === name))return;
+  const fade = attackNames.includes(name) || attackNames.includes(currentClip) ? .025 : .075;
+  if(active && active !== mixer.clipAction(next))active.fadeOut(fade);
   const action = mixer.clipAction(next);
-  action.reset().fadeIn(.10).play();
+  action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(fade).play();
   if(['DAI_Punch','DAI_Kick','DAI_Damage','DAI_Jump'].includes(name)){
     action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;
   }else{action.setLoop(THREE.LoopRepeat,Infinity);action.clampWhenFinished=false;}
@@ -48,7 +53,7 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
   model = gltf.scene;
   // Normalize model height and center on its own ground plane.
   model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model);
+  const box = new THREE.Box3().setFromObject(model, true);
   const size = box.getSize(new THREE.Vector3());
   if(!Number.isFinite(size.y) || size.y <= 0)throw Error('Invalid model bounds');
   const center = box.getCenter(new THREE.Vector3());
@@ -58,6 +63,9 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
   pivot.scale.setScalar(scale);
   pivot.add(model);
   scene.add(pivot);
+  pivot.updateMatrixWorld(true);
+  hips = model.getObjectByName("mixamorigHips") || model.getObjectByName("mixamorig:Hips");
+  if(hips) hipOrigin = pivot.worldToLocal(hips.getWorldPosition(new THREE.Vector3()));
   model.userData.pivot = pivot;
   mixer = new THREE.AnimationMixer(model);
   for(const clip of gltf.animations)clips[clip.name]=clip;
@@ -72,12 +80,43 @@ new GLTFLoader().load('./assets/DAI_animated.glb', gltf=>{
       const f = match.p?.f.id === 'dai' ? match.p : match.c?.f.id === 'dai' ? match.c : null;
       if(!f){renderer.clear();return;}
       const state = names[f.animState] || 'DAI_Idle';
-      setClip(state);
+      const fresh = lastMatch !== match || lastFighter !== f || lastRound !== match.round;
+      if(fresh){mixer.stopAllAction();active=null;currentClip='';}
+      lastMatch=match;lastFighter=f;lastRound=match.round;
+      setClip(state, fresh);
+      const pace = 1 + (f.f.stats[4] - 3) * .065;
+      if(attackNames.includes(state)){
+        const duration = (state === 'DAI_Kick' ? .30 : .22) / pace;
+        active.setEffectiveTimeScale(active.getClip().duration / duration);
+      }else if(state === 'DAI_Jump'){
+        active.setEffectiveTimeScale(active.getClip().duration / (2*760/1550));
+      }else if(state === 'DAI_Damage'){
+        active.setEffectiveTimeScale(active.getClip().duration / .30);
+      }else if(state === 'DAI_RUN'){
+        active.setEffectiveTimeScale(THREE.MathUtils.clamp(Math.abs(f.vx)/270,.65,1.5));
+      }else active.setEffectiveTimeScale(1);
       mixer.update(Math.min(dt||0,.05));
       const pivot=model.userData.pivot;
-      pivot.position.set((f.x-500)/100,(432-f.y)/100-1.72,0);
-      // Face right by default; turn towards opponent based on combat state.
-      pivot.rotation.y = f.facing > 0 ? Math.PI/2 : -Math.PI/2;
+      // Combat facing remains untouched; only locomotion faces travel direction.
+      const moving = Math.abs(f.vx)>20 && (f.animState==='run'||f.animState==='jump');
+      const direction = moving ? Math.sign(f.vx) : (f.facing || 1);
+      pivot.position.set(0,0,0);
+      pivot.rotation.y = direction * Math.PI/2;
+      pivot.updateMatrixWorld(true);
+      // Remove baked horizontal root travel; game physics owns position.
+      if(hips && hipOrigin && (state==='DAI_RUN'||state==='DAI_Jump')){
+        hips.getWorldPosition(hipPosition);
+        const base = pivot.localToWorld(hipOrigin.clone());
+        pivot.position.x -= hipPosition.x-base.x;
+        pivot.position.z -= hipPosition.z-base.z;
+        pivot.updateMatrixWorld(true);
+      }
+      // Precise skinned bounds follow the actual animated shoe/mesh vertices.
+      // Canvas y=0 is camera top (+2.6); f.y already includes jump physics.
+      bounds.setFromObject(model,true);
+      const floorY = (260-f.y)/100;
+      pivot.position.x += (f.x-500)/100;
+      pivot.position.y += floorY-bounds.min.y;
       renderer.render(scene,camera);
     },
     hasDai(match){return !!match && (match.p?.f.id==='dai'||match.c?.f.id==='dai');}
